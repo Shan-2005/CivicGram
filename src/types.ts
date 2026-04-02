@@ -31,6 +31,7 @@ export interface Municipality {
   name: string;
   area: string;
   contact: string;
+  pincode?: string;
 }
 
 export interface AdminUser {

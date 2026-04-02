@@ -944,7 +944,7 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [admins, setAdmins] = useState<AdminUser[]>([]);
   const [municipalities, setMunicipalities] = useState<Municipality[]>([]);
-  const [newMuni, setNewMuni] = useState({ name: '', area: '', contact: '' });
+  const [newMuni, setNewMuni] = useState({ name: '', area: '', contact: '', pincode: '' });
   const [isLoading, setIsLoading] = useState(true);
   const isSuperAdmin = user?.email === SUPER_ADMIN_EMAIL;
 
@@ -1019,13 +1019,223 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
     } catch (e) { console.error('Failed to reject admin', e); alert('Failed to reject admin'); }
   };
 
+  const MUNI_AREAS: Record<string, string> = {
+    // Tamil Nadu
+    'Greater Chennai Corporation': 'Chennai, Tamil Nadu',
+    'Coimbatore City Municipal Corporation': 'Coimbatore, Tamil Nadu',
+    'Madurai City Municipal Corporation': 'Madurai, Tamil Nadu',
+    'Tiruchirappalli City Municipal Corporation': 'Tiruchirappalli, Tamil Nadu',
+    'Salem City Municipal Corporation': 'Salem, Tamil Nadu',
+    'Tirunelveli City Municipal Corporation': 'Tirunelveli, Tamil Nadu',
+    'Avadi City Municipal Corporation': 'Avadi, Tamil Nadu',
+    'Tambaram City Municipal Corporation': 'Tambaram, Tamil Nadu',
+    'Erode City Municipal Corporation': 'Erode, Tamil Nadu',
+    'Vellore City Municipal Corporation': 'Vellore, Tamil Nadu',
+    'Thoothukudi Municipal Corporation': 'Thoothukudi, Tamil Nadu',
+    'Hosur Municipality': 'Hosur, Tamil Nadu',
+    'Ooty Municipality': 'The Nilgiris, Tamil Nadu',
+    'Kumbakonam Municipality': 'Thanjavur District, Tamil Nadu',
+    'Kancheepuram Municipality': 'Kancheepuram, Tamil Nadu',
+    // Maharashtra
+    'Brihanmumbai Municipal Corporation (BMC)': 'Mumbai, Maharashtra',
+    'Pune Municipal Corporation': 'Pune, Maharashtra',
+    'Nagpur Municipal Corporation': 'Nagpur, Maharashtra',
+    'Nashik Municipal Corporation': 'Nashik, Maharashtra',
+    'Thane Municipal Corporation': 'Thane, Maharashtra',
+    'Navi Mumbai Municipal Corporation': 'Navi Mumbai, Maharashtra',
+    'Kalyan-Dombivali Municipal Corporation': 'Kalyan-Dombivali, Maharashtra',
+    'Solapur Municipal Corporation': 'Solapur, Maharashtra',
+    'Kolhapur Municipal Corporation': 'Kolhapur, Maharashtra',
+    'Aurangabad City Municipal Corporation': 'Chhatrapati Sambhajinagar, Maharashtra',
+    // Karnataka
+    'Bruhat Bengaluru Mahanagara Palike (BBMP)': 'Bengaluru, Karnataka',
+    'Hubli-Dharwad Municipal Corporation': 'Hubli-Dharwad, Karnataka',
+    'Mysuru City Corporation': 'Mysuru, Karnataka',
+    'Mangaluru City Corporation': 'Mangaluru, Karnataka',
+    'Belagavi City Corporation': 'Belagavi, Karnataka',
+    'Davanagere City Corporation': 'Davanagere, Karnataka',
+    'Shivamogga City Municipal Corporation': 'Shivamogga, Karnataka',
+    'Tumakuru City Municipal Corporation': 'Tumakuru, Karnataka',
+    // Delhi
+    'Municipal Corporation of Delhi (MCD)': 'Delhi NCT',
+    'New Delhi Municipal Council (NDMC)': 'New Delhi, Delhi NCT',
+    'Delhi Cantonment Board': 'Delhi Cantonment, Delhi NCT',
+    // Telangana
+    'Greater Hyderabad Municipal Corporation (GHMC)': 'Hyderabad, Telangana',
+    'Warangal Municipal Corporation': 'Warangal, Telangana',
+    'Karimnagar Municipal Corporation': 'Karimnagar, Telangana',
+    'Nizamabad Municipal Corporation': 'Nizamabad, Telangana',
+    'Khammam Municipal Corporation': 'Khammam, Telangana',
+    // Andhra Pradesh
+    'Greater Visakhapatnam Municipal Corporation': 'Visakhapatnam, Andhra Pradesh',
+    'Vijayawada Municipal Corporation': 'Vijayawada, Andhra Pradesh',
+    'Guntur Municipal Corporation': 'Guntur, Andhra Pradesh',
+    'Kurnool Municipal Corporation': 'Kurnool, Andhra Pradesh',
+    'Tirupati Urban Development Authority': 'Tirupati, Andhra Pradesh',
+    // Kerala
+    'Thiruvananthapuram Corporation': 'Thiruvananthapuram, Kerala',
+    'Kochi Corporation': 'Kochi, Kerala',
+    'Kozhikode Corporation': 'Kozhikode, Kerala',
+    'Thrissur Corporation': 'Thrissur, Kerala',
+    'Kollam Corporation': 'Kollam, Kerala',
+    'Kannur Corporation': 'Kannur, Kerala',
+    // Gujarat
+    'Ahmedabad Municipal Corporation (AMC)': 'Ahmedabad, Gujarat',
+    'Surat Municipal Corporation': 'Surat, Gujarat',
+    'Baroda Municipal Corporation': 'Vadodara, Gujarat',
+    'Rajkot Municipal Corporation': 'Rajkot, Gujarat',
+    'Bhavnagar Municipal Corporation': 'Bhavnagar, Gujarat',
+    'Gandhinagar Municipal Corporation': 'Gandhinagar, Gujarat',
+    // West Bengal
+    'Kolkata Municipal Corporation (KMC)': 'Kolkata, West Bengal',
+    'Howrah Municipal Corporation': 'Howrah, West Bengal',
+    'Asansol Municipal Corporation': 'Asansol, West Bengal',
+    'Siliguri Municipal Corporation': 'Siliguri, West Bengal',
+    'Durgapur Municipal Corporation': 'Durgapur, West Bengal',
+    // Rajasthan
+    'Jaipur Municipal Corporation': 'Jaipur, Rajasthan',
+    'Jodhpur Municipal Corporation': 'Jodhpur, Rajasthan',
+    'Kota Municipal Corporation': 'Kota, Rajasthan',
+    'Bikaner Municipal Corporation': 'Bikaner, Rajasthan',
+    'Ajmer Municipal Corporation': 'Ajmer, Rajasthan',
+    // Uttar Pradesh
+    'Lucknow Municipal Corporation': 'Lucknow, Uttar Pradesh',
+    'Kanpur Municipal Corporation': 'Kanpur, Uttar Pradesh',
+    'Agra Municipal Corporation': 'Agra, Uttar Pradesh',
+    'Varanasi Municipal Corporation': 'Varanasi, Uttar Pradesh',
+    'Prayagraj Municipal Corporation': 'Prayagraj, Uttar Pradesh',
+    'Ghaziabad Municipal Corporation': 'Ghaziabad, Uttar Pradesh',
+    'Meerut Municipal Corporation': 'Meerut, Uttar Pradesh',
+    // Madhya Pradesh
+    'Bhopal Municipal Corporation': 'Bhopal, Madhya Pradesh',
+    'Indore Municipal Corporation': 'Indore, Madhya Pradesh',
+    'Gwalior Municipal Corporation': 'Gwalior, Madhya Pradesh',
+    'Jabalpur Municipal Corporation': 'Jabalpur, Madhya Pradesh',
+    'Ujjain Municipal Corporation': 'Ujjain, Madhya Pradesh',
+    // Punjab
+    'Ludhiana Municipal Corporation': 'Ludhiana, Punjab',
+    'Amritsar Municipal Corporation': 'Amritsar, Punjab',
+    'Jalandhar Municipal Corporation': 'Jalandhar, Punjab',
+    'Patiala Municipal Corporation': 'Patiala, Punjab',
+    // Haryana
+    'Faridabad Municipal Corporation': 'Faridabad, Haryana',
+    'Gurugram Municipal Corporation': 'Gurugram, Haryana',
+    'Ambala Municipal Corporation': 'Ambala, Haryana',
+    'Panipat Municipal Corporation': 'Panipat, Haryana',
+  };
+
+  const MUNI_PINCODES: Record<string, string> = {
+    // Tamil Nadu
+    'Greater Chennai Corporation': '600001',
+    'Coimbatore City Municipal Corporation': '641001',
+    'Madurai City Municipal Corporation': '625001',
+    'Tiruchirappalli City Municipal Corporation': '620001',
+    'Salem City Municipal Corporation': '636001',
+    'Tirunelveli City Municipal Corporation': '627001',
+    'Avadi City Municipal Corporation': '600054',
+    'Tambaram City Municipal Corporation': '600045',
+    'Erode City Municipal Corporation': '638001',
+    'Vellore City Municipal Corporation': '632001',
+    'Thoothukudi Municipal Corporation': '628001',
+    'Hosur Municipality': '635109',
+    'Ooty Municipality': '643001',
+    'Kumbakonam Municipality': '612001',
+    'Kancheepuram Municipality': '631501',
+    // Maharashtra
+    'Brihanmumbai Municipal Corporation (BMC)': '400001',
+    'Pune Municipal Corporation': '411001',
+    'Nagpur Municipal Corporation': '440001',
+    'Nashik Municipal Corporation': '422001',
+    'Thane Municipal Corporation': '400601',
+    'Navi Mumbai Municipal Corporation': '400703',
+    'Kalyan-Dombivali Municipal Corporation': '421301',
+    'Solapur Municipal Corporation': '413001',
+    'Kolhapur Municipal Corporation': '416001',
+    'Aurangabad City Municipal Corporation': '431001',
+    // Karnataka
+    'Bruhat Bengaluru Mahanagara Palike (BBMP)': '560001',
+    'Hubli-Dharwad Municipal Corporation': '580001',
+    'Mysuru City Corporation': '570001',
+    'Mangaluru City Corporation': '575001',
+    'Belagavi City Corporation': '590001',
+    'Davanagere City Corporation': '577001',
+    'Shivamogga City Municipal Corporation': '577201',
+    'Tumakuru City Municipal Corporation': '572101',
+    // Delhi
+    'Municipal Corporation of Delhi (MCD)': '110001',
+    'New Delhi Municipal Council (NDMC)': '110001',
+    'Delhi Cantonment Board': '110010',
+    // Telangana
+    'Greater Hyderabad Municipal Corporation (GHMC)': '500001',
+    'Warangal Municipal Corporation': '506001',
+    'Karimnagar Municipal Corporation': '505001',
+    'Nizamabad Municipal Corporation': '503001',
+    'Khammam Municipal Corporation': '507001',
+    // Andhra Pradesh
+    'Greater Visakhapatnam Municipal Corporation': '530001',
+    'Vijayawada Municipal Corporation': '520001',
+    'Guntur Municipal Corporation': '522001',
+    'Kurnool Municipal Corporation': '518001',
+    'Tirupati Urban Development Authority': '517501',
+    // Kerala
+    'Thiruvananthapuram Corporation': '695001',
+    'Kochi Corporation': '682001',
+    'Kozhikode Corporation': '673001',
+    'Thrissur Corporation': '680001',
+    'Kollam Corporation': '691001',
+    'Kannur Corporation': '670001',
+    // Gujarat
+    'Ahmedabad Municipal Corporation (AMC)': '380001',
+    'Surat Municipal Corporation': '395001',
+    'Baroda Municipal Corporation': '390001',
+    'Rajkot Municipal Corporation': '360001',
+    'Bhavnagar Municipal Corporation': '364001',
+    'Gandhinagar Municipal Corporation': '382001',
+    // West Bengal
+    'Kolkata Municipal Corporation (KMC)': '700001',
+    'Howrah Municipal Corporation': '711101',
+    'Asansol Municipal Corporation': '713301',
+    'Siliguri Municipal Corporation': '734001',
+    'Durgapur Municipal Corporation': '713201',
+    // Rajasthan
+    'Jaipur Municipal Corporation': '302001',
+    'Jodhpur Municipal Corporation': '342001',
+    'Kota Municipal Corporation': '324001',
+    'Bikaner Municipal Corporation': '334001',
+    'Ajmer Municipal Corporation': '305001',
+    // Uttar Pradesh
+    'Lucknow Municipal Corporation': '226001',
+    'Kanpur Municipal Corporation': '208001',
+    'Agra Municipal Corporation': '282001',
+    'Varanasi Municipal Corporation': '221001',
+    'Prayagraj Municipal Corporation': '211001',
+    'Ghaziabad Municipal Corporation': '201001',
+    'Meerut Municipal Corporation': '250001',
+    // Madhya Pradesh
+    'Bhopal Municipal Corporation': '462001',
+    'Indore Municipal Corporation': '452001',
+    'Gwalior Municipal Corporation': '474001',
+    'Jabalpur Municipal Corporation': '482001',
+    'Ujjain Municipal Corporation': '456001',
+    // Punjab
+    'Ludhiana Municipal Corporation': '141001',
+    'Amritsar Municipal Corporation': '143001',
+    'Jalandhar Municipal Corporation': '144001',
+    'Patiala Municipal Corporation': '147001',
+    // Haryana
+    'Faridabad Municipal Corporation': '121001',
+    'Gurugram Municipal Corporation': '122001',
+    'Ambala Municipal Corporation': '134001',
+    'Panipat Municipal Corporation': '132103',
+  };
+
   const addMunicipality = async () => {
     if (!newMuni.name.trim()) return;
     try {
       const response = await databases.createDocument(DATABASE_ID, MUNICIPALITIES_COLLECTION_ID, 'unique()', newMuni);
       const m: Municipality = { id: response.$id, ...newMuni };
       setMunicipalities([...municipalities, m]);
-      setNewMuni({ name: '', area: '', contact: '' });
+      setNewMuni({ name: '', area: '', contact: '', pincode: '' });
     } catch (e) { console.error('Failed to add municipality', e); alert('Failed to add municipality. Have you created the collection?'); }
   };
 
@@ -1205,8 +1415,134 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
             <div className="bg-white border border-gray-100 rounded-2xl p-5 mb-6 shadow-sm">
               <h3 className="text-sm font-bold text-gray-700 mb-3">Add Municipality</h3>
               <div className="flex gap-3 flex-wrap">
-                <input value={newMuni.name} onChange={e => setNewMuni({ ...newMuni, name: e.target.value })} placeholder="Name" className="flex-1 min-w-[150px] bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm" />
+                <select
+                  value={newMuni.name}
+                  onChange={e => {
+                    const name = e.target.value;
+                    setNewMuni({ ...newMuni, name, area: MUNI_AREAS[name] || '', pincode: MUNI_PINCODES[name] || '' });
+                  }}
+                  className="flex-1 min-w-[200px] bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-medium text-gray-700 focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                >
+                  <option value="">-- Select Municipality --</option>
+                  <optgroup label="Tamil Nadu">
+                    <option>Greater Chennai Corporation</option>
+                    <option>Coimbatore City Municipal Corporation</option>
+                    <option>Madurai City Municipal Corporation</option>
+                    <option>Tiruchirappalli City Municipal Corporation</option>
+                    <option>Salem City Municipal Corporation</option>
+                    <option>Tirunelveli City Municipal Corporation</option>
+                    <option>Avadi City Municipal Corporation</option>
+                    <option>Tambaram City Municipal Corporation</option>
+                    <option>Erode City Municipal Corporation</option>
+                    <option>Vellore City Municipal Corporation</option>
+                    <option>Thoothukudi Municipal Corporation</option>
+                    <option>Hosur Municipality</option>
+                    <option>Ooty Municipality</option>
+                    <option>Kumbakonam Municipality</option>
+                    <option>Kancheepuram Municipality</option>
+                  </optgroup>
+                  <optgroup label="Maharashtra">
+                    <option>Brihanmumbai Municipal Corporation (BMC)</option>
+                    <option>Pune Municipal Corporation</option>
+                    <option>Nagpur Municipal Corporation</option>
+                    <option>Nashik Municipal Corporation</option>
+                    <option>Thane Municipal Corporation</option>
+                    <option>Navi Mumbai Municipal Corporation</option>
+                    <option>Kalyan-Dombivali Municipal Corporation</option>
+                    <option>Solapur Municipal Corporation</option>
+                    <option>Kolhapur Municipal Corporation</option>
+                    <option>Aurangabad City Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Karnataka">
+                    <option>Bruhat Bengaluru Mahanagara Palike (BBMP)</option>
+                    <option>Hubli-Dharwad Municipal Corporation</option>
+                    <option>Mysuru City Corporation</option>
+                    <option>Mangaluru City Corporation</option>
+                    <option>Belagavi City Corporation</option>
+                    <option>Davanagere City Corporation</option>
+                    <option>Shivamogga City Municipal Corporation</option>
+                    <option>Tumakuru City Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Delhi">
+                    <option>Municipal Corporation of Delhi (MCD)</option>
+                    <option>New Delhi Municipal Council (NDMC)</option>
+                    <option>Delhi Cantonment Board</option>
+                  </optgroup>
+                  <optgroup label="Telangana">
+                    <option>Greater Hyderabad Municipal Corporation (GHMC)</option>
+                    <option>Warangal Municipal Corporation</option>
+                    <option>Karimnagar Municipal Corporation</option>
+                    <option>Nizamabad Municipal Corporation</option>
+                    <option>Khammam Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Andhra Pradesh">
+                    <option>Greater Visakhapatnam Municipal Corporation</option>
+                    <option>Vijayawada Municipal Corporation</option>
+                    <option>Guntur Municipal Corporation</option>
+                    <option>Kurnool Municipal Corporation</option>
+                    <option>Tirupati Urban Development Authority</option>
+                  </optgroup>
+                  <optgroup label="Kerala">
+                    <option>Thiruvananthapuram Corporation</option>
+                    <option>Kochi Corporation</option>
+                    <option>Kozhikode Corporation</option>
+                    <option>Thrissur Corporation</option>
+                    <option>Kollam Corporation</option>
+                    <option>Kannur Corporation</option>
+                  </optgroup>
+                  <optgroup label="Gujarat">
+                    <option>Ahmedabad Municipal Corporation (AMC)</option>
+                    <option>Surat Municipal Corporation</option>
+                    <option>Baroda Municipal Corporation</option>
+                    <option>Rajkot Municipal Corporation</option>
+                    <option>Bhavnagar Municipal Corporation</option>
+                    <option>Gandhinagar Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="West Bengal">
+                    <option>Kolkata Municipal Corporation (KMC)</option>
+                    <option>Howrah Municipal Corporation</option>
+                    <option>Asansol Municipal Corporation</option>
+                    <option>Siliguri Municipal Corporation</option>
+                    <option>Durgapur Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Rajasthan">
+                    <option>Jaipur Municipal Corporation</option>
+                    <option>Jodhpur Municipal Corporation</option>
+                    <option>Kota Municipal Corporation</option>
+                    <option>Bikaner Municipal Corporation</option>
+                    <option>Ajmer Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Uttar Pradesh">
+                    <option>Lucknow Municipal Corporation</option>
+                    <option>Kanpur Municipal Corporation</option>
+                    <option>Agra Municipal Corporation</option>
+                    <option>Varanasi Municipal Corporation</option>
+                    <option>Prayagraj Municipal Corporation</option>
+                    <option>Ghaziabad Municipal Corporation</option>
+                    <option>Meerut Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Madhya Pradesh">
+                    <option>Bhopal Municipal Corporation</option>
+                    <option>Indore Municipal Corporation</option>
+                    <option>Gwalior Municipal Corporation</option>
+                    <option>Jabalpur Municipal Corporation</option>
+                    <option>Ujjain Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Punjab">
+                    <option>Ludhiana Municipal Corporation</option>
+                    <option>Amritsar Municipal Corporation</option>
+                    <option>Jalandhar Municipal Corporation</option>
+                    <option>Patiala Municipal Corporation</option>
+                  </optgroup>
+                  <optgroup label="Haryana">
+                    <option>Faridabad Municipal Corporation</option>
+                    <option>Gurugram Municipal Corporation</option>
+                    <option>Ambala Municipal Corporation</option>
+                    <option>Panipat Municipal Corporation</option>
+                  </optgroup>
+                </select>
                 <input value={newMuni.area} onChange={e => setNewMuni({ ...newMuni, area: e.target.value })} placeholder="Area / Zone" className="flex-1 min-w-[150px] bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm" />
+                <input value={newMuni.pincode} readOnly placeholder="Pincode" className="w-28 bg-teal-50 border border-teal-200 rounded-xl px-4 py-2.5 text-sm font-bold text-teal-700 cursor-default" />
                 <input value={newMuni.contact} onChange={e => setNewMuni({ ...newMuni, contact: e.target.value })} placeholder="Contact" className="flex-1 min-w-[150px] bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm" />
                 <button onClick={addMunicipality} className="bg-teal-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-teal-700"><Plus size={16} /> Add</button>
               </div>
@@ -1217,7 +1553,7 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
                 <div key={m.id} className="bg-white border border-gray-100 rounded-2xl p-4 flex items-center justify-between shadow-sm">
                   <div className="flex items-center gap-4">
                     <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center text-blue-600"><Building2 size={20} /></div>
-                    <div><p className="font-bold text-sm">{m.name}</p><p className="text-xs text-gray-500">{m.area} • {m.contact}</p></div>
+                    <div><p className="font-bold text-sm">{m.name}</p><p className="text-xs text-gray-500">{m.area}{m.pincode ? ` • ${m.pincode}` : ''} • {m.contact}</p></div>
                   </div>
                   <button onClick={() => deleteMunicipality(m.id)} className="text-xs text-red-400 hover:text-red-600 font-medium">Delete</button>
                 </div>
