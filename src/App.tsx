@@ -932,10 +932,11 @@ const DashboardView = ({ issues, onStatusUpdate, onProfileClick }: { key?: React
 };
 
 // --- Admin Dashboard ---
-const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
+const AdminDashboardView = ({ issues, user, onStatusUpdate, onAssignMunicipality, onLogout }: {
   issues: Issue[],
   user: any,
   onStatusUpdate: (id: string | number, status: Issue['status']) => void,
+  onAssignMunicipality: (id: string | number, muniName: string) => void,
   onLogout: () => void,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminViewTab>('ISSUES');
@@ -1247,14 +1248,7 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
     } catch (e) { console.error('Failed to delete municipality', e); alert('Failed to delete municipality'); }
   };
 
-  const assignMunicipality = async (issueId: string | number, muniName: string) => {
-    try {
-      await databases.updateDocument(DATABASE_ID, COLLECTION_ID, issueId as string, { assigned_municipality: muniName });
-    } catch (e: any) {
-      console.warn('Municipality assignment failed.', e);
-      alert(`Assignment failed: ${e.message}`);
-    }
-  };
+/* Removed local assignMunicipality which lacked state access */
 
   const tabs: { id: AdminViewTab, label: string, icon: React.ReactNode }[] = [
     { id: 'ISSUES', label: 'Issues', icon: <ClipboardList size={18} /> },
@@ -1584,7 +1578,7 @@ const AdminDashboardView = ({ issues, user, onStatusUpdate, onLogout }: {
                         </div>
                       </div>
                     </div>
-                    <select defaultValue={issue.assigned_municipality || ''} onChange={e => assignMunicipality(issue.id, e.target.value)}
+                    <select value={issue.assigned_municipality || ''} onChange={e => onAssignMunicipality(issue.id, e.target.value)}
                       className="ml-4 bg-gray-50 border border-gray-200 rounded-xl px-4 py-2 text-sm font-medium min-w-[180px]">
                       <option value="">Unassigned</option>
                       {municipalities.map(m => <option key={m.id} value={m.name}>{m.name} ({m.area})</option>)}
@@ -1949,6 +1943,7 @@ export default function App() {
         user_id: doc.user_id,
         upvotes: doc.upvotes,
         comment_count: doc.comment_count,
+        assigned_municipality: doc.assigned_municipality,
         created_at: doc.$createdAt,
       }));
 
@@ -2072,6 +2067,26 @@ export default function App() {
     }
   };
 
+  const handleAssignMunicipality = async (id: number | string, assigned_municipality: string) => {
+    // Optimistic UI update
+    setIssues(issues.map(issue =>
+      issue.id === id ? { ...issue, assigned_municipality } : issue
+    ));
+
+    // Server Update
+    try {
+      await databases.updateDocument(
+        DATABASE_ID,
+        COLLECTION_ID,
+        id.toString(),
+        { assigned_municipality }
+      );
+    } catch (error) {
+      console.error('Failed to assign municipality in Appwrite', error);
+      fetchIssues();
+    }
+  };
+
   const handleIssueCreated = async (newIssueData: Omit<Issue, 'id'>, imageFile?: File | null) => {
     try {
       setLoading(true);
@@ -2170,7 +2185,7 @@ export default function App() {
 
   // Admin mode — show admin dashboard
   if (isAdminMode && user) {
-    return <AdminDashboardView issues={issues} user={user} onStatusUpdate={handleStatusUpdate} onLogout={handleLogout} />;
+    return <AdminDashboardView issues={issues} user={user} onStatusUpdate={handleStatusUpdate} onAssignMunicipality={handleAssignMunicipality} onLogout={handleLogout} />;
   }
 
   return (
