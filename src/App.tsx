@@ -34,11 +34,13 @@ import {
   ClipboardList,
   Plus,
   Pencil,
-  ChevronLeft
+  ChevronLeft,
+  WifiOff,
+  AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Issue, ViewType, Comment, AdminUser, Municipality, AdminViewTab } from './types';
-import { cn, formatTimeAgo } from './utils';
+import { cn, formatTimeAgo, calculateDistance, formatDistance } from './utils';
 import { analyzeIssueImage, verifyImageAgainstDescription } from './services/aiService';
 import { client, databases, storage, account, DATABASE_ID, COLLECTION_ID, COMMENTS_COLLECTION_ID, ADMINS_COLLECTION_ID, MUNICIPALITIES_COLLECTION_ID, BUCKET_ID, ID, Query } from './lib/appwrite';
 import MapComponent from './components/MapComponent';
@@ -215,7 +217,7 @@ const LoginView = ({ onLogin, onAdminLogin }: { onLogin: () => void, onAdminLogi
   );
 };
 
-const IssueCard = ({ issue, onUpvote, onDelete, onProfileClick, onCommentClick }: { key?: React.Key, issue: Issue, onUpvote: (id: string | number) => void, onDelete?: (id: string | number) => void, onProfileClick?: (username: string) => void, onCommentClick?: (id: string | number) => void }) => {
+const IssueCard = ({ issue, onUpvote, onDelete, onProfileClick, onCommentClick, userLocation }: { key?: React.Key, issue: Issue, onUpvote: (id: string | number) => void, onDelete?: (id: string | number) => void, onProfileClick?: (username: string) => void, onCommentClick?: (id: string | number) => void, userLocation?: { lat: number, lng: number } | null }) => {
   const handleShare = async () => {
     const url = `${window.location.origin}/?issue=${issue.id}`;
     if (navigator.share) {
@@ -236,8 +238,9 @@ const IssueCard = ({ issue, onUpvote, onDelete, onProfileClick, onCommentClick }
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.98 }}
       className="bg-white border-b border-gray-100 md:border md:rounded-2xl md:mb-6 overflow-hidden max-w-xl mx-auto w-full"
     >
       {/* Header */}
@@ -262,6 +265,11 @@ const IssueCard = ({ issue, onUpvote, onDelete, onProfileClick, onCommentClick }
             <div className="flex items-center text-gray-400 text-[10px] gap-1">
               <MapPin size={10} />
               <span>{issue.category} • {formatTimeAgo(issue.created_at)}</span>
+              {userLocation && (
+                <span className="text-teal-600 font-bold ml-1">
+                  • {formatDistance(calculateDistance(userLocation.lat, userLocation.lng, issue.latitude, issue.longitude))}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -333,12 +341,21 @@ const IssueCard = ({ issue, onUpvote, onDelete, onProfileClick, onCommentClick }
   );
 };
 
-const FeedView = ({ issues, onUpvote, user, onProfileClick, onCommentClick }: { key?: React.Key, issues: Issue[], onUpvote: (id: string | number) => void, user: any, onProfileClick: (username: string) => void, onCommentClick?: (id: string | number) => void }) => {
+const FeedView = ({ issues, onUpvote, user, onProfileClick, onCommentClick, userLocation }: { key?: React.Key, issues: Issue[], onUpvote: (id: string | number) => void, user: any, onProfileClick: (username: string) => void, onCommentClick?: (id: string | number) => void, userLocation: { lat: number, lng: number } | null }) => {
   const [activeCategory, setActiveCategory] = useState<string>('All');
 
   const filteredIssues = activeCategory === 'All'
     ? issues
     : issues.filter(i => i.category.toLowerCase() === activeCategory.toLowerCase());
+
+  // Sort by distance if user location is available
+  if (userLocation) {
+    filteredIssues.sort((a, b) => {
+      const distA = calculateDistance(userLocation.lat, userLocation.lng, a.latitude, a.longitude);
+      const distB = calculateDistance(userLocation.lat, userLocation.lng, b.latitude, b.longitude);
+      return distA - distB;
+    });
+  }
 
   return (
     <div className="pb-20 pt-4 md:pt-24 md:pl-24">
@@ -391,7 +408,7 @@ const FeedView = ({ issues, onUpvote, user, onProfileClick, onCommentClick }: { 
       <div className="space-y-0 md:space-y-6">
         {filteredIssues.length > 0 ? (
           filteredIssues.map(issue => (
-            <IssueCard key={issue.id} issue={issue} onUpvote={onUpvote} onProfileClick={onProfileClick} onCommentClick={onCommentClick} />
+            <IssueCard key={issue.id} issue={issue} onUpvote={onUpvote} onProfileClick={onProfileClick} onCommentClick={onCommentClick} userLocation={userLocation} />
           ))
         ) : (
           <div className="text-center py-20 text-gray-400">No reports found for this category.</div>
@@ -1866,6 +1883,9 @@ export default function App() {
   const [userLocation, setUserLocation] = useState<{ lat: number, lng: number } | null>(null);
   const [selectedProfileUser, setSelectedProfileUser] = useState<string | null>(null);
   const [activeCommentsIssueId, setActiveCommentsIssueId] = useState<string | number | null>(null);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const handleProfileClick = (username: string) => {
     if (!username) {
@@ -1918,6 +1938,36 @@ export default function App() {
     }
   };
 
+  const syncOfflineReports = async () => {
+    const queue = JSON.parse(localStorage.getItem('CIVICGRAM_PENDING_REPORTS') || '[]');
+    if (queue.length === 0 || isSyncing) return;
+
+    setIsSyncing(true);
+    console.log(`Syncing ${queue.length} offline reports...`);
+    
+    const remaining = [];
+    for (const report of queue) {
+      try {
+        await databases.createDocument(DATABASE_ID, COLLECTION_ID, 'unique()', report.payload);
+        const newNotif = {
+          id: Date.now(),
+          title: 'Sync Complete',
+          message: `Offline report "${report.payload.title}" has been uploaded successfully.`,
+          type: 'success',
+          timestamp: new Date()
+        };
+        setNotifications(prev => [newNotif, ...prev]);
+      } catch (err) {
+        console.error("Failed to sync report", err);
+        remaining.push(report);
+      }
+    }
+
+    localStorage.setItem('CIVICGRAM_PENDING_REPORTS', JSON.stringify(remaining));
+    setIsSyncing(false);
+    if (remaining.length === 0) fetchIssues();
+  };
+
   const fetchIssues = async () => {
     try {
       setLoading(true);
@@ -1959,15 +2009,38 @@ export default function App() {
 
   useEffect(() => {
     checkUserSession();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    
     fetchIssues();
 
     // Realtime Subscriptions for global app state
-    const unsubscribeIssues = client.subscribe(`databases.${DATABASE_ID}.collections.${COLLECTION_ID}.documents`, () => {
-      fetchIssues();
+    const unsubscribeIssues = client.subscribe(`databases.${DATABASE_ID}.collections.${COLLECTION_ID}.documents`, (response: any) => {
+      const updatedDoc = response.payload;
+      const eventType = response.events[0]; 
+
+      if (eventType.includes('.update')) {
+        setIssues(prevIssues => {
+          const oldIssue = prevIssues.find(i => i.id === updatedDoc.$id);
+          if (oldIssue && oldIssue.status !== updatedDoc.status && updatedDoc.user_id === user?.name) {
+            const newNotif = {
+              id: Date.now(),
+              title: 'Status Updated',
+              message: `Your report "${updatedDoc.title}" is now ${updatedDoc.status.replace('_', ' ')}`,
+              type: 'info' as const,
+              timestamp: new Date()
+            };
+            setNotifications(prev => [newNotif, ...prev]);
+          }
+          return prevIssues;
+        });
+      }
+      fetchIssues(); 
     });
 
     const unsubscribeAdmins = client.subscribe(`databases.${DATABASE_ID}.collections.${ADMINS_COLLECTION_ID}.documents`, () => {
-      // Recheck session info in case current user was approved or rejected
       checkUserSession();
     });
 
@@ -1975,24 +2048,31 @@ export default function App() {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const loc = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude
-          };
+          const loc = { lat: position.coords.latitude, lng: position.coords.longitude };
           setUserLocation(loc);
-          console.log("User location detected:", loc);
         },
-        (error) => {
-          console.warn("Geolocation permission denied or error:", error);
-        }
+        (error) => console.warn("Geolocation error:", error)
       );
     }
+
+    const handleOnline = () => {
+      setIsOffline(false);
+      syncOfflineReports();
+    };
+    const handleOffline = () => setIsOffline(true);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    if (navigator.onLine) syncOfflineReports();
 
     return () => {
       unsubscribeIssues();
       unsubscribeAdmins();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [user?.$id]);
 
   const handleLogout = async () => {
     try {
@@ -2146,6 +2226,31 @@ export default function App() {
         comment_count: newIssueData.comment_count
       };
 
+      // Check if online
+      if (!navigator.onLine) {
+        const queue = JSON.parse(localStorage.getItem('CIVICGRAM_PENDING_REPORTS') || '[]');
+        queue.push({
+          id: Date.now(),
+          payload: {
+            ...newIssueData,
+            image_url: finalImageUrl || 'offline_pending',
+            created_at: new Date().toISOString()
+          }
+        });
+        localStorage.setItem('CIVICGRAM_PENDING_REPORTS', JSON.stringify(queue));
+        
+        const newNotif = {
+          id: Date.now(),
+          title: 'Offline Mode',
+          message: 'Report saved locally. It will upload automatically when you are back online.',
+          type: 'warning',
+          timestamp: new Date()
+        };
+        setNotifications(prev => [newNotif, ...prev]);
+        setView('FEED');
+        return;
+      }
+
       await databases.createDocument(
         DATABASE_ID,
         COLLECTION_ID,
@@ -2192,13 +2297,63 @@ export default function App() {
     <div className="min-h-screen bg-white font-sans text-gray-900">
       <Navbar activeView={view} setView={setView} />
 
+      {/* Offline Status Bar */}
+      {isOffline && (
+        <div className="fixed top-0 left-0 right-0 z-[3000] bg-red-600 text-white py-1 px-4 text-center text-[10px] font-bold tracking-widest uppercase flex items-center justify-center gap-2">
+          <WifiOff size={12} />
+          Offline Mode - Reports will be queued
+        </div>
+      )}
+
+      {/* Notification Toasts */}
+      <div className="fixed top-16 right-4 left-4 md:left-auto md:w-80 z-[2500] space-y-2">
+        <AnimatePresence>
+          {notifications.map(n => (
+            <motion.div
+              key={n.id}
+              initial={{ x: 100, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className={cn(
+                "p-4 rounded-2xl shadow-xl border flex gap-3 cursor-pointer",
+                n.type === 'success' ? "bg-green-50 border-green-100" :
+                n.type === 'warning' ? "bg-yellow-50 border-yellow-100" :
+                "bg-blue-50 border-blue-100"
+              )}
+              onClick={() => setNotifications(prev => prev.filter(nn => nn.id !== n.id))}
+            >
+              <div className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+                n.type === 'success' ? "bg-green-200 text-green-700" :
+                n.type === 'warning' ? "bg-yellow-200 text-yellow-700" :
+                "bg-blue-200 text-blue-700"
+              )}>
+                {n.type === 'success' ? <CheckCircle2 size={24} /> : 
+                 n.type === 'warning' ? <AlertTriangle size={24} /> : 
+                 <Bell size={24} />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-sm text-gray-900">{n.title}</p>
+                <p className="text-xs text-gray-600 truncate">{n.message}</p>
+              </div>
+              <button 
+                onClick={(e) => { e.stopPropagation(); setNotifications(prev => prev.filter(nn => nn.id !== n.id)); }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X size={16} />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
       <main className="pb-4">
         {loading ? (
           <div className="h-screen flex items-center justify-center">
             <div className="w-12 h-12 border-4 border-teal-200 border-t-teal-600 rounded-full animate-spin" />
           </div>
         ) : (
-          <AnimatePresence mode="wait">
+          <AnimatePresence>
             {selectedProfileUser ? (
               <ProfileView
                 key="public-profile"
@@ -2211,7 +2366,7 @@ export default function App() {
               />
             ) : (
               <>
-                {view === 'FEED' && <FeedView key="feed" issues={issues} onUpvote={handleUpvote} user={user} onProfileClick={handleProfileClick} onCommentClick={setActiveCommentsIssueId} />}
+                {view === 'FEED' && <FeedView key="feed" issues={issues} onUpvote={handleUpvote} user={user} onProfileClick={handleProfileClick} onCommentClick={setActiveCommentsIssueId} userLocation={userLocation} />}
                 {view === 'MAP' && <HeatMapView key="map" issues={issues} onProfileClick={handleProfileClick} userLocation={userLocation} />}
                 {view === 'CREATE' && <CreateView key="create" onIssueCreated={handleIssueCreated} user={user} initialLocation={userLocation} />}
                 {view === 'PROFILE' && <ProfileView key="profile" issues={issues} onUpvote={handleUpvote} user={user} onLogout={handleLogout} onDeleteIssue={handleDeleteIssue} onProfileClick={handleProfileClick} onCommentClick={setActiveCommentsIssueId} />}
